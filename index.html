@@ -1,1 +1,360 @@
-
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deforestación y Coca en Colombia</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #f5f5f5;
+        }
+        
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+        }
+        
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            max-width: 350px;
+            z-index: 1000;
+        }
+        
+        .info-panel h2 {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #333;
+        }
+        
+        .variable-selector {
+            margin-bottom: 15px;
+        }
+        
+        .variable-selector label {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: #555;
+        }
+        
+        .variable-selector select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        .legend {
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid #eee;
+        }
+        
+        .legend-title {
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #555;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+            font-size: 12px;
+        }
+        
+        .legend-color {
+            width: 25px;
+            height: 15px;
+            margin-right: 8px;
+            border: 1px solid #ccc;
+        }
+        
+        .tooltip {
+            background: white;
+            padding: 12px;
+            border-radius: 4px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        
+        .tooltip strong {
+            display: block;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 2000;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="info-panel">
+        <h2>🌳 Deforestación Colombia</h2>
+        
+        <div class="variable-selector">
+            <label for="variable">Variable a visualizar:</label>
+            <select id="variable">
+                <option value="mb_gross_defor_rate_22_23">Tasa de Deforestación (2022-23)</option>
+                <option value="log_defor_rate">Log Tasa Deforestación</option>
+                <option value="coca_dens_2022">Densidad Coca 2022</option>
+                <option value="coca_dens_change_22_23">Cambio Coca 2022-23</option>
+                <option value="log_coca_change">Log Cambio Coca</option>
+                <option value="bovinosdens2022">Densidad Bovinos 2022</option>
+                <option value="log_bovinosdens2022">Log Densidad Bovinos</option>
+                <option value="ag_share_2022">% Área Agrícola 2022</option>
+                <option value="osm_road_density_total_2022">Densidad Vías 2022</option>
+                <option value="log_osm_road_dens_2022">Log Densidad Vías</option>
+                <option value="pop_density_2018">Densidad Población 2018</option>
+                <option value="log_pop_density_2018">Log Densidad Población</option>
+                <option value="rural_share_2018">% Población Rural 2018</option>
+                <option value="forest_share_2022">% Área Bosque 2022</option>
+                <option value="log_forest_share_2022">Log % Bosque</option>
+                <option value="elev_mean">Elevación Media</option>
+                <option value="slope_mean">Pendiente Media</option>
+            </select>
+        </div>
+        
+        <div class="legend">
+            <div class="legend-title">Leyenda</div>
+            <div id="legend-items"></div>
+        </div>
+    </div>
+    
+    <div class="loading" id="loading">Cargando datos...</div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    
+    <script>
+        let map;
+        let geojsonLayer;
+        let geojsonData;
+        let currentVariable = 'mb_gross_defor_rate_22_23';
+        
+        // Color schemes
+        const colorSchemes = {
+            YlOrRd: ['#ffffcc', '#ffeda0', '#fed976', '#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#bd0026', '#800026'],
+            Blues: ['#f7fbff', '#deebf7', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#2171b5', '#08519c', '#08306b'],
+            Greens: ['#f7fcf5', '#e5f5e0', '#c7e9c0', '#a1d99b', '#74c476', '#41ab5d', '#238b45', '#006d2c', '#00441b']
+        };
+        
+        // Initialize map
+        function initMap() {
+            map = L.map('map', {
+                center: [4.5709, -74.2973],
+                zoom: 6,
+                minZoom: 5,
+                maxZoom: 12
+            });
+            
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+            
+            // Load GeoJSON
+            loadGeoJSON();
+        }
+        
+        // Load GeoJSON data
+        function loadGeoJSON() {
+            fetch('muni_defor_coca.geojson')
+                .then(response => response.json())
+                .then(data => {
+                    geojsonData = data;
+                    document.getElementById('loading').style.display = 'none';
+                    updateMap();
+                })
+                .catch(error => {
+                    console.error('Error loading GeoJSON:', error);
+                    document.getElementById('loading').innerHTML = 'Error cargando datos';
+                });
+        }
+        
+        // Calculate quantiles for color breaks
+        function getQuantiles(values, n = 7) {
+            const sorted = values.filter(v => v !== null && !isNaN(v)).sort((a, b) => a - b);
+            if (sorted.length === 0) return [];
+            
+            const quantiles = [];
+            for (let i = 0; i <= n; i++) {
+                const pos = (i / n) * (sorted.length - 1);
+                const base = Math.floor(pos);
+                const rest = pos - base;
+                if (sorted[base + 1] !== undefined) {
+                    quantiles.push(sorted[base] + rest * (sorted[base + 1] - sorted[base]));
+                } else {
+                    quantiles.push(sorted[base]);
+                }
+            }
+            return quantiles;
+        }
+        
+        // Get color for value
+        function getColor(value, breaks, colors) {
+            if (value === null || isNaN(value)) return '#cccccc';
+            
+            for (let i = 0; i < breaks.length - 1; i++) {
+                if (value >= breaks[i] && value < breaks[i + 1]) {
+                    return colors[i];
+                }
+            }
+            return colors[colors.length - 1];
+        }
+        
+        // Update map with current variable
+        function updateMap() {
+            if (geojsonLayer) {
+                map.removeLayer(geojsonLayer);
+            }
+            
+            // Extract values for current variable
+            const values = geojsonData.features.map(f => f.properties[currentVariable]);
+            const breaks = getQuantiles(values, 8);
+            const colors = colorSchemes.YlOrRd;
+            
+            // Style function
+            function style(feature) {
+                const value = feature.properties[currentVariable];
+                return {
+                    fillColor: getColor(value, breaks, colors),
+                    weight: 0.5,
+                    opacity: 1,
+                    color: '#666',
+                    fillOpacity: 0.7
+                };
+            }
+            
+            // Interaction handlers
+            function highlightFeature(e) {
+                const layer = e.target;
+                layer.setStyle({
+                    weight: 2,
+                    color: '#333',
+                    fillOpacity: 0.9
+                });
+                layer.bringToFront();
+            }
+            
+            function resetHighlight(e) {
+                geojsonLayer.resetStyle(e.target);
+            }
+            
+            function onEachFeature(feature, layer) {
+                const props = feature.properties;
+                const value = props[currentVariable];
+                const valueStr = value !== null && !isNaN(value) 
+                    ? value.toFixed(2) 
+                    : 'Sin datos';
+                
+                const tooltipContent = `
+                    <strong>${props.MPIO_NOMBRE}</strong><br>
+                    ${props.DPTO_NOMBRE}<br>
+                    <em>${document.querySelector('#variable option:checked').textContent}:</em><br>
+                    ${valueStr}
+                `;
+                
+                layer.bindTooltip(tooltipContent, {
+                    className: 'tooltip',
+                    sticky: true
+                });
+                
+                layer.on({
+                    mouseover: highlightFeature,
+                    mouseout: resetHighlight
+                });
+            }
+            
+            // Add GeoJSON layer
+            geojsonLayer = L.geoJSON(geojsonData, {
+                style: style,
+                onEachFeature: onEachFeature
+            }).addTo(map);
+            
+            // Update legend
+            updateLegend(breaks, colors);
+        }
+        
+        // Update legend
+        function updateLegend(breaks, colors) {
+            const legendItems = document.getElementById('legend-items');
+            legendItems.innerHTML = '';
+            
+            for (let i = 0; i < colors.length; i++) {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                
+                const colorBox = document.createElement('div');
+                colorBox.className = 'legend-color';
+                colorBox.style.backgroundColor = colors[i];
+                
+                const label = document.createElement('span');
+                const lower = breaks[i] ? breaks[i].toFixed(2) : '0';
+                const upper = breaks[i + 1] ? breaks[i + 1].toFixed(2) : '+';
+                label.textContent = `${lower} - ${upper}`;
+                
+                item.appendChild(colorBox);
+                item.appendChild(label);
+                legendItems.appendChild(item);
+            }
+            
+            // Add "Sin datos" item
+            const noDataItem = document.createElement('div');
+            noDataItem.className = 'legend-item';
+            const noDataColor = document.createElement('div');
+            noDataColor.className = 'legend-color';
+            noDataColor.style.backgroundColor = '#cccccc';
+            const noDataLabel = document.createElement('span');
+            noDataLabel.textContent = 'Sin datos';
+            noDataItem.appendChild(noDataColor);
+            noDataItem.appendChild(noDataLabel);
+            legendItems.appendChild(noDataItem);
+        }
+        
+        // Variable selector change handler
+        document.getElementById('variable').addEventListener('change', (e) => {
+            currentVariable = e.target.value;
+            updateMap();
+        });
+        
+        // Initialize
+        initMap();
+    </script>
+</body>
+</html>
